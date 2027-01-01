@@ -33071,12 +33071,30 @@ function RK.Combat_Modules(__up)
         val9.ShootDelay = 0.1
         val9.ShootsPerTarget = { ["Dual Flintlock"] = 2 }
         val9.SpecialShoots = { ["Skull Guitar"] = "TAP", Bazooka = "Position", Cannon = "Position", Dragonstorm = "Overheat" }
+        -- Per-gun tuning: guns shoot farther; Dragonstorm is continuous/long-range.
+        val9.GunDistance = {
+            Dragonstorm = 3500,
+            ["Skull Guitar"] = 1800,
+            Bazooka = 1800,
+            Cannon = 1800,
+            ["Acidum Rifle"] = 1600,
+            ["Kabucha"] = 1600,
+            ["Dual Flintlock"] = 1600,
+            ["Magma Blaster"] = 1600,
+            ["Venom Bow"] = 1800,
+        }
+        val9.GunCooldown = {
+            Dragonstorm = 0.03,
+            ["Skull Guitar"] = 0.35,
+            Bazooka = 0.25,
+            Cannon = 0.25,
+        }
         val9.Overheat = {
             Dragonstorm = {
-                MaxOverheat = 10,
-                Cooldown = 0.1,
+                MaxOverheat = 999999,
+                Cooldown = 0.03,
                 TotalOverheat = 0,
-                Distance = 350,
+                Distance = 3500,
                 Shooting = false,
             },
         }
@@ -34966,22 +34984,30 @@ function RK.SeaEvent_Shark_2(__up)
                                         while not (getgenv and getgenv().__NovaHubDead) do
                                             upVal4()
                                             task.wait()
-                                            if _G.FarmM1Gun then
+                                            local __wantGunSea = _G.ShootSeaBeastWithGun or _G.FarmM1Gun
+                                            if __wantGunSea then
                                                 weaponSc("Gun")
                                                 cframe = val.HumanoidRootPart.CFrame
-                                                _tp(cframe * CFrame.new(0, 250, 0))
+                                                _tp(cframe * CFrame.new(0, 180, 0))
                                                 AitSeaSkill_Custom = val.HumanoidRootPart.CFrame
                                                 pos3 = AitSeaSkill_Custom.Position
                                                 getgenv().Mousepos = CFrame.new(pos3)
-                                                stateCell5[1]("Gun")
+                                                pcall(stateCell5[1], "Gun")
                                             elseif _G.FarmM1FruitSea then
                                                 weaponSc("Blox Fruit")
                                                 cframe = val.HumanoidRootPart.CFrame
-                                                _tp(cframe * CFrame.new(0, 15, 0))
+                                                _tp(cframe * CFrame.new(0, 30, 0))
+                                                pos3 = val.HumanoidRootPart.Position
+                                                getgenv().Mousepos = CFrame.new(pos3)
+                                                pcall(stateCell5[1])
                                             else
-                                                killSea = upVal3.KillSea
-                                                terrorShark = _G.TerrorShark
-                                                killSea(val, terrorShark)
+                                                -- ưu tiên melee trên sea beast; dùng skill/auto-aim
+                                                weaponSc("Melee")
+                                                cframe = val.HumanoidRootPart.CFrame
+                                                _tp(cframe * CFrame.new(0, 30, 0))
+                                                pos3 = val.HumanoidRootPart.Position
+                                                getgenv().Mousepos = CFrame.new(pos3)
+                                                pcall(stateCell5[1])
                                             end
                                             hrp = _G.TerrorShark
                                             primaryPart2 = (if hrp then not val.Parent else not hrp) or val.Humanoid.Health <= 0
@@ -43058,7 +43084,13 @@ function RK.SeaEvent_Seriality(raceV4Humanoid, val5, val9, val8, val7, val15, va
         end
         if _G.Seriality and _G.Shoot and tool.ToolTip == "Gun" then
             local now = tick()
-            if now - val9.ShootDebounce >= val9.ShootDelay then
+            local gunCd = val9.ShootDelay or 0.1
+            if type(val9.GunCooldown) == "table" and type(val9.GunCooldown[tool.Name]) == "number" then
+                gunCd = val9.GunCooldown[tool.Name]
+            elseif tool.Name == "Dragonstorm" then
+                gunCd = 0.03
+            end
+            if now - (val9.ShootDebounce or 0) >= gunCd then
                 val9.ShootDebounce = now
                 if not (val8 and val7) then
                     local okFn, shootFn = pcall(RK.Fn_ShootsPerTarget())
@@ -56820,6 +56852,59 @@ end
 
 function RK.RaceV4_Overheat(val9, val14, val12, val13, rEShootGunEvent)
     local cuMod = nil
+    local function pickSeaBeastTarget()
+        local char = plr.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not hrp then
+            return nil, nil
+        end
+        local bestPart, bestPos, bestDist = nil, nil, math.huge
+        local maxDist = 9000
+        local sb = workspace:FindFirstChild("SeaBeasts")
+        if sb then
+            for _, m in ipairs(sb:GetChildren()) do
+                local h = m:FindFirstChild("Health")
+                local p = m:FindFirstChild("HumanoidRootPart") or m:FindFirstChild("RootPart") or m.PrimaryPart
+                if p and (not h or (h:IsA("NumberValue") and h.Value > 0)) then
+                    local d = (p.Position - hrp.Position).Magnitude
+                    if d < bestDist and d <= maxDist then
+                        bestDist, bestPart, bestPos = d, p, p.Position
+                    end
+                end
+            end
+        end
+        local boats = workspace:FindFirstChild("Boats")
+        if boats then
+            for _, m in ipairs(boats:GetChildren()) do
+                local owner = m:FindFirstChild("Owner")
+                local bb = m:FindFirstChild("HealthBBG")
+                local eng = m:FindFirstChild("Engine")
+                local h = m:FindFirstChild("Humanoid")
+                if (m.Name == "PirateBrigade" or m.Name == "PirateGrandBrigade" or m.Name == "FishBoat") and not (owner and owner.Value) and bb and eng and h and h:IsA("NumberValue") and h.Value > 0 then
+                    local d = (eng.Position - hrp.Position).Magnitude
+                    if d < bestDist and d <= maxDist then
+                        bestDist, bestPart, bestPos = d, eng, eng.Position
+                    end
+                end
+            end
+        end
+        if _G.Leviathan1 and workspace:FindFirstChild("SeaBeasts") then
+            for _, m in ipairs(workspace.SeaBeasts:GetChildren()) do
+                if m.Name == "Leviathan Segment" then
+                    local h = m:FindFirstChild("Health")
+                    local p = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart
+                    if p and h and h:IsA("NumberValue") and h.Value > 0 then
+                        local d = (p.Position - hrp.Position).Magnitude
+                        if d < bestDist and d <= maxDist then
+                            bestDist, bestPart, bestPos = d, p, p.Position
+                        end
+                    end
+                end
+            end
+        end
+        return bestPart, bestPos
+    end
+
     return function(arg1)
         local tmp3 = val9.SpecialShoots[arg1.Name]
         if tmp3 == "Overheat" then
@@ -56829,7 +56914,24 @@ function RK.RaceV4_Overheat(val9, val14, val12, val13, rEShootGunEvent)
         if not tmp3 then
             tmp3 = "Normal"
         end
-        local targetPart, targetPos = val12(300)
+        local gunName = arg1.Name
+        local baseDist = 300
+        if type(val9.Overheat[gunName]) == "table" and type(val9.Overheat[gunName].Distance) == "number" then
+            baseDist = val9.Overheat[gunName].Distance
+        elseif type(val9.GunDistance) == "table" and type(val9.GunDistance[gunName]) == "number" then
+            baseDist = val9.GunDistance[gunName]
+        elseif gunName == "Dragonstorm" then
+            baseDist = 3500
+        end
+        local targetPart, targetPos = nil, nil
+        local preferSeaGun = _G.ShootSeaBeastWithGun or _G.FarmM1Gun
+        local seaTarget = _G.SeaBeast1 or _G.PGB or _G.FishBoat or _G.TerrorShark or _G.Shark or _G.Piranha or _G.MobCrew or _G.HCM or _G.Leviathan1
+        if preferSeaGun and seaTarget then
+            targetPart, targetPos = pickSeaBeastTarget()
+        end
+        if not (targetPart and targetPos) then
+            targetPart, targetPos = val12(baseDist)
+        end
         if not (targetPart and targetPos) then
             return
         end
@@ -56857,7 +56959,11 @@ function RK.RaceV4_Overheat(val9, val14, val12, val13, rEShootGunEvent)
                         pcall(rf.InvokeServer, rf, "TAP", targetPos)
                     end
                 end
-                task.wait(0.15)
+                local cd = 0.15
+                if type(val9.GunCooldown) == "table" and type(val9.GunCooldown[gunName]) == "number" then
+                    cd = val9.GunCooldown[gunName]
+                end
+                task.wait(cd)
                 val9._tapBusy = false
             end)
             return
@@ -70111,6 +70217,14 @@ function RK.OnUI_FarmM1GunSea(arg1)
     _G.FarmM1Gun = arg1
 end
 
+function RK.OnUI_ShootSeaBeastWithGun(arg1)
+    _G.ShootSeaBeastWithGun = arg1
+    if arg1 then
+        _G.FarmM1Gun = true
+        _G.FarmM1FruitSea = false
+    end
+end
+
 function RK.OnUI_GoToSharkmanNPC(arg1)
     _G.Auto_GoTo_NPC = arg1
 end
@@ -80205,19 +80319,50 @@ function RK.Fn_UseGlobalSkills(combat, dep2)
 end
 
 function RK.Fn_weaponSc(arg1)
-    local tmp, isA, tmp2
     local backpack = plr.Backpack
-    backpack, tmp = backpack.GetChildren, backpack
-    for key, val in pairs(backpack(tmp)) do
-        isA, tmp2 = val.IsA, val
-        isA = isA(tmp2, "Tool")
-        if isA then
-            if val.ToolTip == arg1 then
-                tmp2 = val.Name
-                EquipWeapon(tmp2)
+    local char = plr.Character
+    local function findToolByTip(tip, preferName)
+        local function scan(container)
+            if not container then return nil end
+            local best = nil
+            for _, v in pairs(container:GetChildren()) do
+                if v:IsA("Tool") and v.ToolTip == tip then
+                    if preferName and v.Name == preferName then
+                        return v
+                    end
+                    if not best then
+                        best = v
+                    end
+                end
             end
+            return best
         end
+        local fromChar = scan(char)
+        if fromChar and preferName and fromChar.Name == preferName then return fromChar end
+        local fromBp = scan(backpack)
+        if fromBp and preferName and fromBp.Name == preferName then return fromBp end
+        return fromChar or fromBp
     end
+
+    if arg1 == "Gun" then
+        local prefer = nil
+        if _G.ShootSeaBeastWithGun or _G.FarmM1Gun then
+            prefer = "Dragonstorm"
+        end
+        local gun = findToolByTip("Gun", prefer)
+        if gun then
+            EquipWeapon(gun.Name)
+            return gun
+        end
+        return nil
+    end
+
+    local t = findToolByTip(arg1, nil)
+    if t then
+        EquipWeapon(t.Name)
+        return t
+    end
+    return nil
 end
 
 function RK.Fn_FetchPublicServers()
@@ -81959,43 +82104,99 @@ function RK.Util_Defeating(__up)
     local stateCell3 = __up[3]
     local stateCell4 = __up[4]
     local stateCell5 = __up[5]
+    local function pickSeaBeastTarget()
+        local char = plr.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not hrp then
+            return nil, nil
+        end
+        local bestPart, bestPos, bestDist = nil, nil, math.huge
+        local maxDist = 9000
+        local sb = workspace:FindFirstChild("SeaBeasts")
+        if sb then
+            for _, m in ipairs(sb:GetChildren()) do
+                local h = m:FindFirstChild("Health")
+                local p = m:FindFirstChild("HumanoidRootPart") or m:FindFirstChild("RootPart") or m.PrimaryPart
+                if p and (not h or (h:IsA("NumberValue") and h.Value > 0)) then
+                    local d = (p.Position - hrp.Position).Magnitude
+                    if d < bestDist and d <= maxDist then
+                        bestDist, bestPart, bestPos = d, p, p.Position
+                    end
+                end
+            end
+        end
+        local boats = workspace:FindFirstChild("Boats")
+        if boats then
+            for _, m in ipairs(boats:GetChildren()) do
+                local owner = m:FindFirstChild("Owner")
+                local bb = m:FindFirstChild("HealthBBG")
+                local eng = m:FindFirstChild("Engine")
+                local h = m:FindFirstChild("Humanoid")
+                if (m.Name == "PirateBrigade" or m.Name == "PirateGrandBrigade" or m.Name == "FishBoat") and not (owner and owner.Value) and bb and eng and h and h:IsA("NumberValue") and h.Value > 0 then
+                    local d = (eng.Position - hrp.Position).Magnitude
+                    if d < bestDist and d <= maxDist then
+                        bestDist, bestPart, bestPos = d, eng, eng.Position
+                    end
+                end
+            end
+        end
+        if _G.Leviathan1 and workspace:FindFirstChild("SeaBeasts") then
+            for _, m in ipairs(workspace.SeaBeasts:GetChildren()) do
+                if m.Name == "Leviathan Segment" then
+                    local h = m:FindFirstChild("Health")
+                    local p = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart
+                    if p and h and h:IsA("NumberValue") and h.Value > 0 then
+                        local d = (p.Position - hrp.Position).Magnitude
+                        if d < bestDist and d <= maxDist then
+                            bestDist, bestPart, bestPos = d, p, p.Position
+                        end
+                    end
+                end
+            end
+        end
+        return bestPart, bestPos
+    end
+
     return function(arg1, arg2)
         local upVal1 = upCell1[1]
         local _C5 = { nil }
         local _C6 = { nil }
-        local val, distance
-        local tmp = upVal1.Overheat[arg2]
-        local val2 = tmp
-        if not tmp then
+        local distance
+        local val2 = upVal1.Overheat[arg2]
+        if not val2 then
             return
         elseif val2.Shooting then
             return
-        else
-            val = if arg2 == "Dragonstorm" then true else (arg2 == "Dragonstorm")
-            distance = val2.Distance
-            tmp, distance = stateCell2[1](distance, val)
-            _C5[1] = tmp
-            _C6[1] = distance
-            if not tmp then
-                return
-            else
-                val2.Shooting = true
-                distance = RK.Util_Shoot({
-                    { arg1 },
-                    stateCell3,
-                    { val2 },
-                    { arg2 },
-                    { val },
-                    _C5,
-                    _C6,
-                    stateCell4,
-                    stateCell5,
-                    stateCell2,
-                })
-                task.spawn(distance)
-                return
-            end
         end
+        local preferSeaGun = _G.ShootSeaBeastWithGun or _G.FarmM1Gun
+        local seaTarget = _G.SeaBeast1 or _G.PGB or _G.FishBoat or _G.TerrorShark or _G.Shark or _G.Piranha or _G.MobCrew or _G.HCM or _G.Leviathan1
+        local tmp, foundDist = nil, nil
+        if preferSeaGun and seaTarget then
+            tmp, foundDist = pickSeaBeastTarget()
+        end
+        if not (tmp and foundDist) then
+            distance = val2.Distance or 350
+            tmp, foundDist = stateCell2[1](distance, arg2 == "Dragonstorm")
+        end
+        _C5[1] = tmp
+        _C6[1] = foundDist
+        if not tmp then
+            return
+        end
+        val2.Shooting = true
+        distance = RK.Util_Shoot({
+            { arg1 },
+            stateCell3,
+            { val2 },
+            { arg2 },
+            { arg2 == "Dragonstorm" },
+            _C5,
+            _C6,
+            stateCell4,
+            stateCell5,
+            stateCell2,
+        })
+        task.spawn(distance)
     end
 end
 
@@ -86633,23 +86834,19 @@ end
 
 function RK.Util_Number(val9, val)
     return function(arg1, arg2, arg3)
-        local tmp, tmp2
         local getValidator2 = val9.GetValidator2
-        tmp, getValidator2, tmp2 = pcall(getValidator2, val9)
-        if tmp then
-            if type(getValidator2) == "number" then
-                if type(tmp2) == "number" then
-                    val:FireServer(getValidator2, tmp2)
-                    return true
-                else
-                    return false
-                end
-            else
-                return false
-            end
-        else
-            return false
+        if type(getValidator2) ~= "function" then
+            return true
         end
+        local ok, n1, n2 = pcall(getValidator2, val9)
+        if ok and type(n1) == "number" and type(n2) == "number" then
+            pcall(function()
+                val:FireServer(n1, n2)
+            end)
+            return true
+        end
+        -- Validator unavailable/mismatched: still allow the shot to fire.
+        return true
     end
 end
 
@@ -95125,6 +95322,13 @@ function RK.Hub_Main(__up)
             Desc = "Xóa sương mù, hiệu ứng trời để tăng FPS",
             Callback = RK.OnBtn_RemoveSkyFog(),
         })
+        ctx.env:Toggle(normalizeControl("Toggle", {
+            Text = "Shoot Sea Beast With Gun (Dragon Storm)",
+            Description = "Bật: bắn súng vào Sea Beast/Boat (ưu tiên Dragon Storm). Tắt: dùng skill melee/fruit/sword có aim.",
+            Default = false,
+            Flag = "ShootSeaBeastWithGun",
+            Callback = RK.OnUI_ShootSeaBeastWithGun,
+        }))
         ctx.placeID = {
             "Guardian",
             "PirateGrandBrigade",
@@ -96136,136 +96340,136 @@ NovaArbiter.Ranges = {
     {32308, 32374, 2},
     {32663, 32723, 3},
     {32891, 32913, 3},
-    {33383, 33709, 2},
-    {33773, 33790, 2},
-    {33792, 34013, 1},
-    {34033, 34066, 5},
-    {34916, 35728, 3},
-    {35994, 36067, 2},
-    {37400, 37566, 1},
-    {37646, 37695, 4},
-    {39402, 39545, 2},
-    {39547, 39596, 4},
-    {39851, 39860, 2},
-    {39903, 40025, 1},
-    {40070, 40106, 2},
-    {40140, 40213, 3},
-    {40234, 40474, 1},
-    {40554, 40685, 1},
-    {40687, 40825, 3},
-    {40827, 40914, 1},
-    {40969, 41049, 2},
-    {41051, 41068, 2},
-    {41095, 41248, 1},
-    {43080, 43104, 1},
-    {43106, 43145, 2},
-    {43209, 43388, 3},
-    {43390, 43450, 1},
-    {43456, 43847, 1},
-    {43994, 44218, 1},
-    {44220, 44276, 1},
-    {44278, 44342, 1},
-    {44545, 44574, 3},
-    {44576, 44648, 1},
-    {44927, 44956, 3},
-    {46154, 46449, 2},
-    {46532, 46578, 2},
-    {46580, 46613, 3},
-    {46615, 46686, 5},
-    {46688, 46728, 3},
-    {46786, 47072, 2},
-    {47074, 47157, 2},
-    {47188, 47226, 5},
-    {47423, 47448, 3},
-    {47450, 47573, 3},
-    {47600, 48292, 2},
-    {48533, 48850, 6},
-    {48852, 48974, 2},
-    {48976, 49007, 3},
-    {49170, 49192, 6},
-    {49194, 49386, 2},
-    {49388, 49814, 3},
-    {49836, 49900, 3},
-    {49902, 49978, 2},
-    {49980, 50087, 2},
-    {50089, 50222, 2},
-    {50224, 50656, 2},
-    {50658, 50875, 3},
-    {50877, 50946, 2},
-    {51159, 51277, 3},
-    {51279, 51301, 6},
-    {51303, 51487, 3},
-    {51489, 51613, 3},
-    {51641, 51696, 2},
-    {51698, 51711, 6},
-    {51713, 51738, 3},
-    {51740, 51769, 3},
-    {51781, 51802, 4},
-    {51873, 51914, 3},
-    {51916, 52079, 3},
-    {52100, 53094, 5},
-    {53206, 53274, 2},
-    {53276, 53490, 2},
-    {53492, 53588, 5},
-    {53598, 53720, 3},
-    {53775, 53900, 3},
-    {53902, 53997, 5},
-    {53999, 54469, 1},
-    {54471, 56404, 1},
-    {56474, 56542, 1},
-    {56576, 56650, 1},
-    {56731, 56743, 0},
-    {56745, 56808, 6},
-    {56935, 56998, 6},
-    {57004, 57054, 1},
-    {57138, 57167, 3},
-    {57239, 57270, 3},
-    {57272, 57287, 2},
-    {57375, 57429, 1},
-    {57431, 57466, 3},
-    {57505, 57571, 2},
-    {57573, 57653, 1},
-    {57655, 57781, 2},
-    {57858, 58064, 4},
-    {58066, 58139, 3},
-    {58228, 58234, 3},
-    {58236, 58284, 3},
-    {58556, 58636, 3},
-    {58652, 63628, 1},
-    {63691, 63838, 2},
-    {63897, 64075, 2},
-    {64142, 64195, 3},
-    {64602, 64754, 7},
-    {65012, 65186, 2},
-    {65320, 65652, 2},
-    {65673, 65766, 3},
-    {66131, 66172, 2},
-    {66386, 66479, 3},
-    {66502, 66884, 2},
-    {67227, 67232, 2},
-    {67281, 67547, 2},
-    {67549, 67554, 2},
-    {67618, 67727, 1},
-    {67769, 67787, 6},
-    {68104, 68283, 5},
-    {68351, 68425, 3},
-    {71712, 71991, 2},
-    {71993, 72035, 2},
-    {72037, 78661, 6},
-    {80265, 80465, 2},
-    {80630, 80827, 2},
-    {80829, 81058, 2},
-    {81060, 81162, 2},
-    {81208, 81448, 2},
-    {81450, 81608, 2},
-    {88007, 88026, 2},
-    {88103, 88143, 4},
-    {88145, 88162, 2},
-    {88164, 88187, 2},
-    {88189, 88234, 2},
-    {88236, 88278, 2},
-    {88280, 88349, 2},
-    {88366, 88508, 4},
+    {33401, 33727, 2},
+    {33791, 33808, 2},
+    {33810, 34031, 1},
+    {34051, 34084, 5},
+    {34934, 35754, 3},
+    {36020, 36093, 2},
+    {37426, 37592, 1},
+    {37672, 37721, 4},
+    {39428, 39571, 2},
+    {39573, 39622, 4},
+    {39877, 39886, 2},
+    {39929, 40051, 1},
+    {40096, 40132, 2},
+    {40166, 40239, 3},
+    {40260, 40500, 1},
+    {40580, 40711, 1},
+    {40713, 40851, 3},
+    {40853, 40940, 1},
+    {40995, 41075, 2},
+    {41077, 41094, 2},
+    {41121, 41274, 1},
+    {43112, 43136, 1},
+    {43138, 43177, 2},
+    {43241, 43420, 3},
+    {43422, 43482, 1},
+    {43488, 43879, 1},
+    {44026, 44250, 1},
+    {44252, 44308, 1},
+    {44310, 44374, 1},
+    {44577, 44606, 3},
+    {44608, 44680, 1},
+    {44959, 44988, 3},
+    {46186, 46481, 2},
+    {46564, 46610, 2},
+    {46612, 46645, 3},
+    {46647, 46718, 5},
+    {46720, 46760, 3},
+    {46818, 47104, 2},
+    {47106, 47189, 2},
+    {47220, 47258, 5},
+    {47455, 47480, 3},
+    {47482, 47605, 3},
+    {47632, 48324, 2},
+    {48565, 48882, 6},
+    {48884, 49006, 2},
+    {49008, 49039, 3},
+    {49202, 49224, 6},
+    {49226, 49418, 2},
+    {49420, 49846, 3},
+    {49868, 49932, 3},
+    {49934, 50010, 2},
+    {50012, 50119, 2},
+    {50121, 50254, 2},
+    {50256, 50688, 2},
+    {50690, 50907, 3},
+    {50909, 50978, 2},
+    {51191, 51309, 3},
+    {51311, 51333, 6},
+    {51335, 51519, 3},
+    {51521, 51645, 3},
+    {51673, 51728, 2},
+    {51730, 51743, 6},
+    {51745, 51770, 3},
+    {51772, 51801, 3},
+    {51813, 51834, 4},
+    {51905, 51946, 3},
+    {51948, 52111, 3},
+    {52132, 53126, 5},
+    {53238, 53306, 2},
+    {53308, 53522, 2},
+    {53524, 53620, 5},
+    {53630, 53752, 3},
+    {53807, 53932, 3},
+    {53934, 54029, 5},
+    {54031, 54501, 1},
+    {54503, 56436, 1},
+    {56506, 56574, 1},
+    {56608, 56682, 1},
+    {56763, 56775, 0},
+    {56777, 56840, 6},
+    {57041, 57104, 6},
+    {57110, 57160, 1},
+    {57244, 57273, 3},
+    {57345, 57376, 3},
+    {57378, 57393, 2},
+    {57481, 57535, 1},
+    {57537, 57572, 3},
+    {57611, 57677, 2},
+    {57679, 57759, 1},
+    {57761, 57887, 2},
+    {57964, 58170, 4},
+    {58172, 58245, 3},
+    {58334, 58340, 3},
+    {58342, 58390, 3},
+    {58662, 58742, 3},
+    {58758, 63734, 1},
+    {63797, 63944, 2},
+    {64003, 64181, 2},
+    {64248, 64301, 3},
+    {64708, 64860, 7},
+    {65118, 65292, 2},
+    {65426, 65758, 2},
+    {65779, 65872, 3},
+    {66237, 66278, 2},
+    {66492, 66585, 3},
+    {66608, 66990, 2},
+    {67333, 67338, 2},
+    {67387, 67653, 2},
+    {67655, 67660, 2},
+    {67724, 67833, 1},
+    {67875, 67893, 6},
+    {68210, 68389, 5},
+    {68457, 68531, 3},
+    {71826, 72105, 2},
+    {72107, 72149, 2},
+    {72151, 78775, 6},
+    {80410, 80610, 2},
+    {80775, 80972, 2},
+    {80974, 81203, 2},
+    {81205, 81307, 2},
+    {81353, 81593, 2},
+    {81595, 81753, 2},
+    {88204, 88223, 2},
+    {88300, 88340, 4},
+    {88342, 88359, 2},
+    {88361, 88384, 2},
+    {88386, 88431, 2},
+    {88433, 88475, 2},
+    {88477, 88546, 2},
+    {88563, 88705, 4},
 }
 local function Hub_Entrypoint(...)
     local env = getgenv()
